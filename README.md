@@ -83,8 +83,8 @@ AI 임베딩 유사도 판별 기반 데일리 웹 게임입니다. 세멘틀(Se
 | **Backend**      | Spring Boot 3.5, Java 21, Spring Security, Spring Data JPA, Flyway, Bucket4j, Resilience4j                    |
 | **AI Service**   | FastAPI, Python 3.14, sentence-transformers ([jhgan/ko-sbert-sts](https://huggingface.co/jhgan/ko-sbert-sts)) |
 | **Database**     | PostgreSQL 16, Redis 7                                                                                        |
-| **Infra**        | Docker Compose, Nginx (reverse proxy), Cloudflare (Full Strict SSL), Prometheus, Grafana                      |
-| **Deployment**   | Self-hosted Ubuntu server (Docker-based), GitHub Container Registry, SSH/SCP deployment scripts               |
+| **Infra**        | Docker Compose, Caddy, Cloudflare DNS, Prometheus, Grafana                      |
+| **Deployment**   | Self-hosted Ubuntu server (Caddy/systemd, Docker Compose), GitHub Container Registry, SSH/SCP deployment scripts               |
 | **CI/CD**        | GitHub Actions                                                                                                |
 | **Code Quality** | ESLint + Prettier (FE), Spotless + Google Java Format (BE), Ruff (AI), Husky + lint-staged                    |
 | **Testing**      | JUnit 5 + Spring Boot Test/Testcontainers (BE), Vitest 정규화 회귀 (FE), unittest 경량 회귀 (AI)              |
@@ -94,7 +94,30 @@ AI 임베딩 유사도 판별 기반 데일리 웹 게임입니다. 세멘틀(Se
 
 ## 아키텍처
 
-![아키텍처](docs/images/architecture.png)
+```mermaid
+flowchart LR
+    browser["브라우저"]
+    dns["Cloudflare DNS"]
+    browser -. DNS 조회 .-> dns
+
+    subgraph host["자체 서버 Ubuntu"]
+        caddy["Caddy / systemd"]
+        dist["프론트엔드 dist"]
+        subgraph compose["Docker Compose"]
+            backend["Spring Boot / Java 21"]
+            ai["FastAPI"]
+            db[(PostgreSQL 16)]
+            redis[(Redis 7)]
+        end
+        caddy -->|정적 파일| dist
+        caddy -->|API| backend
+        backend --> ai
+        backend --> db
+        backend --> redis
+    end
+
+    browser -->|HTTPS| caddy
+```
 
 ---
 
@@ -146,12 +169,8 @@ gakkaweo/
 │       ├── normalize.py         # 텍스트 정규화
 │       └── schemas.py           # 요청/응답 스키마
 │
-├── nginx/                       # Nginx 설정
-│   ├── gakkaweo.conf            # 프론트엔드 (SPA 서빙)
-│   ├── api.conf                 # 백엔드 (리버스 프록시)
-│   ├── default.conf             # IP 직접 접근 차단 (444 응답)
-│   └── cloudflare-ips.conf      # Cloudflare real_ip 복원
-│
+├── caddy/                       # 호스트 웹서버 설정
+│   └── Caddyfile                 # HTTPS, 정적 파일, API 프록시
 │
 ├── infra/                       # Prometheus, Grafana, 백업
 │   └── backup/                  # DB 백업 자동화 (스크립트 + 운영/복구 문서)
@@ -162,6 +181,7 @@ gakkaweo/
 │   ├── commit-convention.md     # 커밋 컨벤션
 │   ├── sentence-authoring-guide.md  # 정답 문장 출제 가이드
 │   ├── performance/             # DB 성능 분석
+│   ├── operations/              # Caddy 설치와 운영
 │   └── decisions/               # 기술 의사결정
 │       ├── infra.md             #   인프라
 │       ├── backend.md           #   백엔드
@@ -254,6 +274,7 @@ pnpm dev
 | 문서                                      | 설명                                                    |
 | ----------------------------------------- | ------------------------------------------------------- |
 | [인프라](docs/decisions/infra.md)         | 홈서버, Cloudflare, 도메인, Docker Compose, 백업, CI/CD |
+| [Caddy 운영](docs/operations/caddy.md) | 호스트 설치, 설정 자동 배포, DNS only 운영 |
 | [백엔드](docs/decisions/backend.md)       | 패키지 구조, 트랜잭션 전략, 인증, 랭킹, Rate Limiting   |
 | [프론트엔드](docs/decisions/frontend.md)  | Feature-based 구조, 상태 관리, 디자인 시스템            |
 | [AI 서비스](docs/decisions/ai-service.md) | 모델 선택, 유사도 계산, 캐싱, 정규화                    |

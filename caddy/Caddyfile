@@ -1,0 +1,82 @@
+{
+	admin 127.0.0.1:2019
+	grace_period 30s
+	cert_issuer acme {
+		dir https://acme-v02.api.letsencrypt.org/directory
+	}
+}
+
+(proxy_headers) {
+	# Caddy에 직접 접속한 클라이언트 IP를 백엔드로 전달합니다.
+	header_up X-Forwarded-For {remote_host}
+	header_up X-Real-IP {remote_host}
+	header_up -Forwarded
+}
+
+(security_headers) {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=15552000"
+	}
+}
+
+# 경로는 서버의 systemd 환경 변수로 지정합니다.
+gakkaweo.r4b2.xyz {
+	root * {$FRONTEND_ROOT:/srv/gakkaweo/frontend/dist}
+	import security_headers
+	encode zstd gzip
+
+	@private path_regexp private (^|/)\.
+	respond @private 404
+
+	handle /assets/* {
+		@immutable {
+			path_regexp hashed ^/assets/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9.]+$
+			file {path}
+		}
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		header Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+api.r4b2.xyz {
+	import security_headers
+	request_body {
+		max_size 2097152
+	}
+
+	@private path_regexp private (^|/)\.
+	respond @private 404
+
+	handle_path /uploads/* {
+		root * {$UPLOADS_ROOT:/srv/gakkaweo/uploads}
+		@exists file {path}
+		header @exists Cache-Control "public, max-age=604800"
+		file_server
+	}
+
+	# SSE는 압축하지 않고 즉시 전송합니다.
+	handle /ranking/stream {
+		reverse_proxy 127.0.0.1:8080 {
+			import proxy_headers
+			flush_interval -1
+			stream_timeout 24h
+			stream_close_delay 5s
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:8080 {
+			import proxy_headers
+		}
+	}
+}
