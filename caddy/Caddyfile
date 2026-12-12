@@ -8,7 +8,6 @@
 
 (proxy_headers) {
 	# Caddy에 직접 접속한 클라이언트 IP를 백엔드로 전달합니다.
-	header_up X-Forwarded-For {remote_host}
 	header_up X-Real-IP {remote_host}
 	header_up -Forwarded
 }
@@ -29,21 +28,22 @@ gakkaweo.r4b2.xyz {
 	encode zstd gzip
 
 	@private path_regexp private (^|/)\.
-	respond @private 404
+	route {
+		respond @private 404
 
-	handle /assets/* {
-		@immutable {
-			path_regexp hashed ^/assets/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9.]+$
-			file {path}
+		handle /assets/* {
+			@immutable path_regexp hashed ^/assets/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9.]+$
+			header @immutable Cache-Control "public, max-age=31536000, immutable" {
+				match status 2xx
+			}
+			file_server
 		}
-		header @immutable Cache-Control "public, max-age=31536000, immutable"
-		file_server
-	}
 
-	handle {
-		header Cache-Control no-cache
-		try_files {path} /index.html
-		file_server
+		handle {
+			header Cache-Control no-cache
+			try_files {path} /index.html
+			file_server
+		}
 	}
 }
 
@@ -54,29 +54,32 @@ api.r4b2.xyz {
 	}
 
 	@private path_regexp private (^|/)\.
-	respond @private 404
+	route {
+		respond @private 404
 
-	handle_path /uploads/* {
-		root * {$UPLOADS_ROOT:/srv/gakkaweo/uploads}
-		@exists file {path}
-		header @exists Cache-Control "public, max-age=604800"
-		file_server
-	}
-
-	# SSE는 압축하지 않고 즉시 전송합니다.
-	handle /ranking/stream {
-		reverse_proxy 127.0.0.1:8080 {
-			import proxy_headers
-			flush_interval -1
-			stream_timeout 24h
-			stream_close_delay 5s
+		handle_path /uploads/* {
+			root * {$UPLOADS_ROOT:/srv/gakkaweo/uploads}
+			header Cache-Control "public, max-age=604800" {
+				match status 2xx
+			}
+			file_server
 		}
-	}
 
-	handle {
-		encode zstd gzip
-		reverse_proxy 127.0.0.1:8080 {
-			import proxy_headers
+		# SSE는 압축하지 않고 즉시 전송합니다.
+		handle /ranking/stream {
+			reverse_proxy 127.0.0.1:8080 {
+				import proxy_headers
+				flush_interval -1
+				stream_timeout 24h
+				stream_close_delay 5s
+			}
+		}
+
+		handle {
+			encode zstd gzip
+			reverse_proxy 127.0.0.1:8080 {
+				import proxy_headers
+			}
 		}
 	}
 }

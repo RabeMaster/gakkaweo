@@ -276,5 +276,5 @@ jobs:
           script: |
             set -eu
             sleep 5
-            curl --fail --silent --show-error --retry 5 --retry-delay 3 --max-time 10 http://localhost:8080/health
+            curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused --max-time 10 http://localhost:8080/health
             echo "Backend: OK"
