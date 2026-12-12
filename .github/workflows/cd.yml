@@ -17,8 +17,8 @@ on:
         description: "Frontend 빌드 + 배포"
         type: boolean
         default: false
-      nginx:
-        description: "Nginx 설정 배포 + reload"
+      caddy:
+        description: "Caddyfile 업로드 + 설정 검사 + reload"
         type: boolean
         default: false
       compose:
@@ -45,7 +45,7 @@ jobs:
       backend: ${{ github.event_name == 'workflow_dispatch' && inputs.backend || steps.filter.outputs.backend }}
       ai_service: ${{ github.event_name == 'workflow_dispatch' && inputs.ai_service || steps.filter.outputs.ai_service }}
       frontend: ${{ github.event_name == 'workflow_dispatch' && inputs.frontend || steps.filter.outputs.frontend }}
-      nginx: ${{ github.event_name == 'workflow_dispatch' && inputs.nginx || steps.filter.outputs.nginx }}
+      caddy: ${{ github.event_name == 'workflow_dispatch' && inputs.caddy || steps.filter.outputs.caddy }}
       compose: ${{ github.event_name == 'workflow_dispatch' && inputs.compose || steps.filter.outputs.compose }}
       infra: ${{ github.event_name == 'workflow_dispatch' && inputs.infra || steps.filter.outputs.infra }}
     steps:
@@ -63,8 +63,8 @@ jobs:
               - 'ai-service/**'
             frontend:
               - 'frontend/**'
-            nginx:
-              - 'nginx/**'
+            caddy:
+              - 'caddy/Caddyfile'
             compose:
               - 'docker-compose.prod.yml'
             infra:
@@ -157,7 +157,7 @@ jobs:
         needs.changes.outputs.backend == 'true' ||
         needs.changes.outputs.ai_service == 'true' ||
         needs.changes.outputs.frontend == 'true' ||
-        needs.changes.outputs.nginx == 'true' ||
+        needs.changes.outputs.caddy == 'true' ||
         needs.changes.outputs.compose == 'true' ||
         needs.changes.outputs.infra == 'true'
       )
@@ -236,29 +236,34 @@ jobs:
             docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
             docker image prune -f
 
-      # --- Nginx ---
-      - name: Upload nginx config
-        if: needs.changes.outputs.nginx == 'true'
+      # --- Caddy ---
+      - name: Upload Caddyfile
+        if: needs.changes.outputs.caddy == 'true'
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_SSH_PORT }}
-          source: nginx/
-          target: ~/gakkaweo/nginx
+          source: caddy/Caddyfile
+          target: ~/gakkaweo/caddy
           strip_components: 1
           overwrite: true
 
-      - name: Reload nginx
-        if: needs.changes.outputs.nginx == 'true'
+      - name: Validate and reload Caddy
+        if: needs.changes.outputs.caddy == 'true'
         uses: appleboy/ssh-action@v1.2.2
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_SSH_PORT }}
-          script: sudo nginx -t && sudo systemctl reload nginx
+          script: |
+            set -eu
+            export FRONTEND_ROOT="$HOME/gakkaweo/frontend/dist"
+            export UPLOADS_ROOT="$HOME/gakkaweo/uploads"
+            caddy validate --config /etc/caddy/Caddyfile
+            caddy reload --config /etc/caddy/Caddyfile
 
       # --- Health check ---
       - name: Health check
@@ -269,5 +274,7 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_SSH_PORT }}
           script: |
+            set -eu
             sleep 5
-            curl -sf http://localhost:8080/health && echo "Backend: OK" || echo "WARNING: Backend health check failed"
+            curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-connrefused --max-time 10 http://localhost:8080/health
+            echo "Backend: OK"
