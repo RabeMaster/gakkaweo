@@ -1,5 +1,35 @@
 # 인프라 의사결정
 
+## Caddy와 Cloudflare DNS
+
+Cloudflare는 DNS로만 사용하고 웹서버는 호스트에 설치한 Caddy를 systemd로 실행합니다.
+SSH로 경로와 읽기 권한을 한 번 설정하고 인증서 발급과 갱신은 Caddy가 담당합니다.
+Caddy 전용 Compose나 배포 관리 도구는 두지 않습니다. 제품 CI/CD는 기존 SCP와 Docker 배포를 유지합니다.
+Caddyfile 변경은 CD가 업로드하고 서버에서 검사한 뒤 reload합니다.
+
+2026-12-13 같은 외부 회선에서 측정한 새 연결의 TTFB 중앙값입니다.
+도입 전에는 두 경로를 번갈아 호출했고, Caddy 직접 연결은 03:43 KST에 측정했습니다.
+curl HTTP/1.1과 압축을 사용했으며 HTML/health/오늘 문제 API는 경로별 7회, JS는 5회 전부 200이었습니다.
+직접 연결은 DNS 캐시 영향을 제외하도록 동일 도메인/SNI의 `--resolve`를 사용했습니다.
+
+| 대상 | Cloudflare 경유 | 도입 전 원본 직접 연결 | Caddy 직접 연결 |
+| --- | ---: | ---: | ---: |
+| HTML | 2,756.9 ms | 44.5 ms | 33.8 ms |
+| health | 2,352.1 ms | 46.6 ms | 34.5 ms |
+| 오늘 문제 API | 1,949.5 ms | 48.6 ms | 36.2 ms |
+
+JS 전체 수신 중앙값은 2,843.5 ms와 131.5 ms였습니다. 압축 해제 본문 해시가 같았고,
+원본 전송은 523,448 bytes, Cloudflare gzip 전송은 151,222 bytes였습니다.
+동일 도메인/SNI와 인증서 검증을 사용했습니다.
+
+Caddy 전환 후 JS 전체 수신 중앙값은 69.9 ms, gzip 전송은 158,262 bytes였습니다.
+이 측정은 제품 CD 실행 전의 기존 앱 빌드 기준이며 Caddy 공개 인증서 검증도 통과했습니다.
+HTML은 `no-cache`, 해시 JS는 1년 `immutable` 캐시와 gzip 응답을 확인했습니다.
+
+원본 IP 공개와 엣지 보호 상실은 감수합니다. 해시 자산 장기 캐시와 압축을 적용하고
+HTML은 재검증하며 API 공유 캐시는 추가하지 않습니다. SSE는 압축 없이 즉시 전송합니다.
+[설치/운영 절차와 백업 점검](../operations/caddy.md)을 따릅니다.
+
 ## 자체 홈서버
 
 클라우드 비용을 쓸 여유가 없었고, (백수 이슈) 마침 남는 데스크탑(`Intel(R) Celeron(R) G4930 CPU @ 3.20GHz`, 4GB RAM, 128GB SSD)이 있었다.
@@ -9,7 +39,7 @@
 
 네트워크 환경도 이미 준비가 되어 있었다. 벽에서 나오는 KT 회선을 스위치에 물려 각 PC에 공인 IP를 직접 할당받는 구조라, 공유기 포트포워딩 없이 방화벽 설정만으로 외부 접속이 가능했다.
 
-서버를 한국에 두면 리전이 멀어서 생기는 지연도 줄일 수 있겠다 싶었다. 다만 Cloudflare를 Full (strict) 모드로 걸면서 경유지가 늘어나 약간의 지연이 추가되긴 한다.
+서버를 한국에 두어 해외 리전을 거치는 지연을 줄였습니다.
 
 - OS: `Ubuntu 24.04.4 LTS (Server)`
 - 스펙: `Intel(R) Celeron(R) G4930 CPU @ 3.20GHz`, `8GB RAM`(4GB에서 증설), `128GB SSD`
@@ -23,19 +53,11 @@
 - Frontend: `gakkaweo.r4b2.xyz`
 - Backend API: `api.r4b2.xyz`
 
-## Cloudflare
+## Cloudflare DNS
 
-Cloudflare를 리버스 프록시로 사용한다. 선택한 이유는 크게 세 가지다.
-
-1. **홈서버 IP 보호**: 프록시 모드로 실제 서버 IP를 숨겨, IP가 노출돼 공격받거나 위치가 탐색되는 것을 막는다.
-2. **무료 SSL**: Let's Encrypt를 직접 설정하고 갱신 스크립트를 관리하는 대신, Cloudflare Origin Certificate로 편하게 HTTPS를 구성했다. 신뢰할 수 있는 인증 기관이 알아서 해주니 관리 부담이 없다.
-3. **DDoS 방어**: 홈서버는 인프라 수준의 방어가 없으므로, Cloudflare의 기본 DDoS 보호를 무료로 활용한다.
-
-### SSL 구성
-
-- **Origin Certificate**: Cloudflare가 발급하는 인증서를 Nginx에 설치. 브라우저 <-> Cloudflare는 Cloudflare 인증서, Cloudflare <-> Origin은 Origin Certificate로 E2E 암호화
-- **SSL Mode**: Full (strict) - Origin Certificate 검증 활성화
-- **캐싱**: 정적 자산(JS/CSS/이미지)은 Cloudflare 엣지에서 캐시. HTML/API는 캐시하지 않음
+Cloudflare는 도메인의 DNS 레코드만 관리합니다. 두 서비스 레코드는 DNS only로 설정하고
+HTTP 트래픽은 브라우저에서 Caddy로 직접 연결합니다.
+HTTPS 인증서와 갱신은 Caddy가 담당합니다.
 
 ## 보안
 
@@ -44,9 +66,8 @@ Cloudflare를 리버스 프록시로 사용한다. 선택한 이유는 크게 �
 ### 네트워크 보안
 
 - **SSH**: 기본 포트 변경 + 키 인증만 허용 (비밀번호 로그인 비활성화)
-- **IP 은닉**: Cloudflare 프록시로 실제 서버 IP 노출 차단
-- **IP 직접 접근 차단**: Nginx `default.conf`에서 IP나 미등록 도메인으로의 접속을 444(연결 끊기)로 처리. Cloudflare를 우회한 직접 접근을 차단
-- **방화벽**: 필요한 포트(HTTP, HTTPS, SSH)만 개방
+- **클라이언트 IP**: Caddy에 직접 접속한 IP를 백엔드에 전달하여 요청 제한에 사용
+- **방화벽**: TCP HTTP/HTTPS/SSH와 HTTP/3용 UDP 443 사용
 
 ### 시스템 안정성
 
@@ -57,41 +78,16 @@ Cloudflare를 리버스 프록시로 사용한다. 선택한 이유는 크게 �
 - **OOM 방어**: SSH 프로세스는 OOM Killer가 죽이지 못하도록 보호했다. 만약 SSH마저 죽으면 서버에 원격 접근 자체가 불가능해지기 때문
   > (키보드와 모니터 꼽기 귀찮기에...)
 - **시스템 예약 메모리**: 약 300MB를 시스템 전용으로 예약. 일반 앱이 메모리를 다 먹어도 SSH 등 핵심 시스템 명령이 동작할 수 있도록 보장
-- **자동 재부팅**: 커널이 30초간 프리즈/패닉 상태가 되면 자동으로 재부팅. Docker, Nginx, SSH 모두 부팅 시 자동 시작되도록 설정
+- **자동 재부팅**: 커널이 30초간 프리즈/패닉 상태가 되면 자동으로 재부팅. Docker, Caddy, SSH 모두 부팅 시 자동 시작되도록 설정
 - **Magic SysRq**: 키보드조차 먹지 않는 완전 프리즈 상태에서도 커널에 직접 재부팅 명령을 날릴 수 있도록 활성화
 - **쿨러 제어**: BIOS에서 CPU 온도 기반 팬 속도 자동 조절 설정
   > 처음에는 쿨러를 최대로 돌려서 온도를 낮추면 좋겠다! 했지만, 자는데 너무 시끄러웠고, CPU도 생각보다 온도가 높지 않아서, 온도 기반으로 팬 속도를 조절하도록 설정했다.
 
-## Nginx
+## 웹서버
 
-호스트 OS에서 직접 실행하기로 했다.
-
-Docker 안에 넣지 않은 이유는 아래와 같다.
-
-- Frontend는 Vite 빌드 결과물(`dist/`)을 Nginx가 직접 서빙 - Docker 볼륨 마운트 없이 단순
-- 설정 파일 4개로 역할이 명확히 분리됨
-
-```
-nginx/
-├── gakkaweo.conf        # Frontend SPA - try_files로 정적 파일 서빙, fallback to index.html
-├── api.conf             # Backend API - 리버스 프록시 + SSE 버퍼링 비활성화
-├── default.conf         # IP 직접 접근 및 미등록 도메인 차단 (444 응답)
-└── cloudflare-ips.conf  # Cloudflare 프록시 뒤에서 real_ip 복원 (실제 클라이언트 IP 로깅)
-```
-
-### SSE 프록시 설정
-
-`/ranking/stream` 엔드포인트는 SSE(Server-Sent Events)를 사용한다. Nginx 기본 설정은 응답을 버퍼링하므로, SSE 전용 location 블록에서 버퍼링을 비활성화했다.
-
-> 버퍼링을 켜놓으면 랭킹 업데이트가 일어나도 Nginx가 데이터를 들고 있다가 클라이언트에 늦게 전달한다. 그러면 랭킹이 실시간으로 반영되지 않는다.
-
-```nginx
-location /ranking/stream {
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 86400s;  # 24시간 (SSE 연결 유지)
-}
-```
+Caddy가 프론트엔드 정적 파일을 제공하고 백엔드 8080 포트로 API를 전달합니다.
+기준 설정은 `caddy/Caddyfile` 하나로 관리합니다.
+인증서 저장과 갱신은 호스트의 Caddy 서비스가 담당합니다.
 
 ## Docker Compose
 
@@ -108,8 +104,8 @@ location /ranking/stream {
 ### 프로덕션 환경 (`docker-compose.prod.yml`)
 
 - 6개 서비스 전부 컨테이너: PostgreSQL, Redis, AI Service, Backend, Prometheus, Grafana
-- Frontend는 CD에서 빌드 후 `dist/`를 SCP로 전송, Nginx가 직접 서빙
-- Backend 포트는 `127.0.0.1:${SERVER_PORT}:8080`으로 localhost만 노출 (Nginx 프록시 경유)
+- 프론트엔드는 CD에서 빌드 후 `dist/`를 SCP로 전송하고 호스트 웹서버가 서빙
+- Backend 포트는 `127.0.0.1:${SERVER_PORT}:8080`으로 localhost만 노출 (호스트 웹서버 경유)
 - Redis: `maxmemory 256mb`, `volatile-lru` eviction, AOF 영속화
 - AI Service: 메모리 1536MB 제한, 모델 캐시 볼륨 (`hf-model-cache`)
 - 로그: json-file 드라이버, 10MB 로테이션 x 3 파일
@@ -147,7 +143,7 @@ management:
         include: prometheus
 ```
 
-이렇게 하면 Nginx가 프록시하는 8080 포트에는 Actuator가 노출되지 않는다. 프로덕션에서는 Docker 네트워크 내부(internal)에서만 Prometheus가 9090에 접근하고, 외부에서는 접근할 수 없다.
+이렇게 하면 외부 API를 프록시하는 8080 포트에는 Actuator가 노출되지 않는다. 프로덕션에서는 Docker 네트워크 내부(internal)에서만 Prometheus가 9090에 접근하고, 외부에서는 접근할 수 없다.
 
 ### 커스텀 메트릭
 
@@ -198,7 +194,7 @@ Prometheus와 Grafana 모두 외부에 직접 노출하지 않는다.
 - Prometheus: Docker internal 네트워크에만 연결, 포트 바인딩 없음
 - Grafana: `127.0.0.1:3001:3000`으로 localhost만 바인딩
 
-대시보드를 볼 때는 SSH 터널(`ssh -L 3001:localhost:3001`)로 접근한다. Cloudflare 프록시를 통하지 않으므로 인증 우회나 외부 노출 걱정이 없다.
+대시보드는 SSH 터널(`ssh -L 3001:localhost:3001`)로 서버의 loopback 포트에 접근합니다.
 
 ## 백업 (R2 + 복원 리허설)
 
@@ -226,7 +222,7 @@ Prometheus/Grafana 데이터도 백업에서 제외한다.
 
 서버와 같은 디스크에만 백업이 있으면 디스크가 죽는 순간 백업도 같이 죽는다. 오프사이트 저장소는 Cloudflare R2를 선택했다.
 
-- 이미 Cloudflare를 프록시로 쓰고 있어서 계정이나 결제 수단을 새로 만들 필요가 없다
+- DNS 관리에 사용하는 Cloudflare 계정과 결제 수단을 그대로 사용할 수 있다
 - 무료 구간(저장 10GB, 전송 무료) 안에서 운영되어 추가 비용이 없다
 - rclone으로 업로드하고, 보관 기간 관리(daily 60일 / weekly 182일 / monthly 730일)는 R2 lifecycle rule에 맡긴다. 스크립트가 원격 삭제 권한을 가질 필요가 없다
 
@@ -276,7 +272,6 @@ AI 테스트는 모델 생성과 코사인 계산을 mock하여 PyTorch와 weigh
 > 실제 모델의 정확도/성능/운영 검증과 구분하며 빈 테스트를 성공 처리하는 옵션은 사용하지 않습니다.
 
 Infrastructure job은 기존 백업 스크립트의 Bash 문법을 검사합니다.  
-백업 동작 테스트, 관측 설정 검증, 배포 복구 테스트는 해당 파일이 도입되는 단계에서 연결합니다.
 
 CI workflow와 공통 LF/ignore 설정 변경은 관련 서비스 검사를 다시 실행합니다.
 
@@ -293,13 +288,12 @@ dev 브랜치의 실제 보호 설정과 필수 상태 체크 등록 여부는 �
 
 변경 감지 -> 병렬 빌드 -> 조건부 배포.
 
-```
-변경 감지 (paths-filter)
-    ├── Frontend 변경 -> Vite build -> SCP dist/ -> Nginx 서빙
-    ├── Backend 변경 -> Docker build -> GHCR push -> SSH docker compose up
-    ├── AI 변경 -> Docker build -> GHCR push -> SSH docker compose up
-    └── Nginx 변경 -> SCP conf -> SSH nginx reload
-```
+- 프론트엔드 변경: Vite build -> SCP dist 교체
+- 백엔드/AI 변경: Docker build -> GHCR push -> SSH Docker Compose 적용
+- Compose/관측 설정 변경: 기존 업로드와 SSH 적용
+
+Caddyfile 변경: SCP 업로드 -> 서버의 caddy validate -> caddy reload.
+프론트엔드 파일 교체나 동일 포트의 백엔드 재배포 때문에 Caddy를 reload하지 않습니다.
 
 Docker 이미지는 GHCR(GitHub Container Registry)에 push하고, 서버에서 pull하는 방식이다. 서버에서 빌드하지 않음.
 

@@ -51,7 +51,6 @@ jobs:
             infra:
               - 'infra/**'
               - 'docker-compose*.yml'
-              - 'nginx/**'
               - '.github/workflows/**'
               - '.gitattributes'
               - '.gitignore'
@@ -159,7 +158,10 @@ jobs:
 
       - name: Validate backup shell syntax
         # -n은 스크립트를 실행하지 않고 Bash 문법만 검사합니다.
-        run: bash -n infra/backup/lib.sh infra/backup/backup.sh infra/backup/restore-test.sh
+        run: |
+          for script in infra/backup/lib.sh infra/backup/backup.sh infra/backup/restore-test.sh; do
+            bash -n "$script"
+          done
 
   # 변경 감지와 각 검사 결과를 모아 최종 CI 성공 여부를 판단합니다.
   ci-result:
