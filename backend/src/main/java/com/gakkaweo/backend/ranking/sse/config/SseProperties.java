@@ -6,4 +6,4 @@ import org.springframework.validation.annotation.Validated;
 
 @ConfigurationProperties(prefix = "app.sse")
 @Validated
-public record SseProperties(@Min(1) int maxConnections) {}
+public record SseProperties(@Min(1) int maxConnections, @Min(1) int maxConnectionsPerIp) {}

@@ -86,6 +86,7 @@ app:
     profile-dir: ${java.io.tmpdir}/gakkaweo-test/profiles
   rate-limit:
     guess-per-minute: 10000
+    guess-ip-per-minute: 10000
     read-per-minute: 10000
     sse-per-minute: 10000
     auth-per-minute: 10000

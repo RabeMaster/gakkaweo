@@ -44,9 +44,11 @@ public class DailyGameController {
       summary = "추측 제출",
       description =
           "익명: 유사도만 반환 (attemptNumber/gameStatus null). 로그인: 세션 저장 + 전체 응답\n\n"
+              + "로그인 계정별 또는 익명 IP별 분당 40회, 모든 계정과 익명 요청을 합쳐 IP별 분당 1240회\n\n"
               + "에러 코드:\n- `INVALID_GUESS_TEXT` (400): 유효하지 않은 추측 입력\n"
               + "- `SENTENCE_NOT_FOUND` (404): 오늘의 문제 없음\n"
               + "- `GAME_EXPIRED` (409): 만료된 게임\n"
+              + "- `RATE_LIMIT_EXCEEDED` (429): 요청 제한 초과, Retry-After 이후 재시도\n"
               + "- `AI_SERVICE_UNAVAILABLE` (503): AI 서비스 일시 불가")
   @StandardErrorResponses
   @PostMapping("/guess")

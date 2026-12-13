@@ -7,6 +7,7 @@ import com.gakkaweo.backend.ranking.service.RankingService;
 import com.gakkaweo.backend.ranking.sse.SseConnectionManager;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -45,11 +46,12 @@ public class RankingController {
       summary = "랭킹 SSE 스트림",
       description =
           "이벤트: RANKING_UPDATE (랭킹 변경), DAY_CHANGE (자정 전환), "
-              + "ANNOUNCEMENT (공지), HEARTBEAT (10초 간격 연결 유지). 최대 500 동시 연결\n\n"
+              + "ANNOUNCEMENT (공지), HEARTBEAT (10초 간격 연결 유지). 전체 500개, IP별 120개 동시 연결. "
+              + "연결 시도는 로그인 계정별 또는 익명 IP별 분당 10회\n\n"
               + "에러 코드:\n- `SSE_MAX_CONNECTIONS` (503): 최대 연결 수 초과")
   @StandardErrorResponses
   @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-  public SseEmitter streamRanking() {
-    return sseConnectionManager.register();
+  public SseEmitter streamRanking(HttpServletRequest request) {
+    return sseConnectionManager.register(request.getRemoteAddr());
   }
 }

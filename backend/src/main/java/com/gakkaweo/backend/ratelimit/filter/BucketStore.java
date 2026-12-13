@@ -23,7 +23,14 @@ public class BucketStore {
   private final Map<String, BucketEntry> buckets = new ConcurrentHashMap<>();
 
   public Bucket resolveBucket(EndpointGroup group, String key) {
-    String bucketKey = group.name() + ":" + key;
+    return resolveBucket(group.name() + ":" + key, getCapacity(group));
+  }
+
+  public Bucket resolveGuessIpBucket(String ip) {
+    return resolveBucket("GUESS_IP:" + ip, properties.guessIpPerMinute());
+  }
+
+  private Bucket resolveBucket(String bucketKey, int capacity) {
     return buckets
         .compute(
             bucketKey,
@@ -31,7 +38,7 @@ public class BucketStore {
               if (existing != null) {
                 return new BucketEntry(existing.bucket(), clock.instant());
               }
-              Bucket bucket = createBucket(group);
+              Bucket bucket = createBucket(capacity);
               return new BucketEntry(bucket, clock.instant());
             })
         .bucket();
@@ -58,8 +65,7 @@ public class BucketStore {
     }
   }
 
-  private Bucket createBucket(EndpointGroup group) {
-    int capacity = getCapacity(group);
+  private Bucket createBucket(int capacity) {
     return Bucket.builder()
         .addLimit(
             Bandwidth.builder()

@@ -65,7 +65,8 @@ HTTPS 인증서와 갱신은 Caddy가 담당합니다.
 
 ### 네트워크 보안
 
-- **SSH**: 기본 포트 변경 + 키 인증만 허용 (비밀번호 로그인 비활성화)
+- **SSH**: 기본 포트 변경 + 키 인증만 허용, root 로그인 금지
+- **Fail2ban**: SSH 인증 10분 내 3회 실패 시 해당 IP를 1시간 차단
 - **클라이언트 IP**: Caddy에 직접 접속한 IP를 백엔드에 전달하여 요청 제한에 사용
 - **방화벽**: TCP HTTP/HTTPS/SSH와 HTTP/3용 UDP 443 사용
 
@@ -289,8 +290,12 @@ dev 브랜치의 실제 보호 설정과 필수 상태 체크 등록 여부는 �
 변경 감지 -> 병렬 빌드 -> 조건부 배포.
 
 - 프론트엔드 변경: Vite build -> SCP dist 교체
-- 백엔드/AI 변경: Docker build -> GHCR push -> SSH Docker Compose 적용
+- 백엔드/AI 변경: Docker build -> GHCR push -> 변경한 앱만 pull -> `up --no-deps --wait --wait-timeout 300`
 - Compose/관측 설정 변경: 기존 업로드와 SSH 적용
+
+앱 배포 전에는 PostgreSQL/Redis와 교체하지 않는 AI의 정상 상태를 확인합니다.
+이미지 다운로드나 앱 health 검사에 실패하면 배포도 실패로 처리합니다.
+Compose/관측 설정 변경 시에는 기존 전체 pull/up을 유지합니다.
 
 Caddyfile 변경: SCP 업로드 -> 서버의 caddy validate -> caddy reload.
 프론트엔드 파일 교체나 동일 포트의 백엔드 재배포 때문에 Caddy를 reload하지 않습니다.
@@ -315,4 +320,4 @@ backend/.env       # 루트 .env의 심볼릭 링크
 
 ---
 
-_마지막 업데이트: 2026-08-21_
+_마지막 업데이트: 2026-12-13_
