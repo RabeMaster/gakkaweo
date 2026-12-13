@@ -43,14 +43,16 @@ main          ← 운영 배포 (main 머지 시 CD 자동 배포)
 
 - `protect dev`: dev 대상 PR은 Squash만 허용하며 최신 기준의 `CI Result` 성공이 필요합니다.
 - `protect main`: main 대상 PR은 Merge commit만 허용하며 최신 기준의 `CI Result` 성공이 필요합니다.
-- dev 규칙에는 관리자 우회가 허용되어 있지만 일반 작업에서는 우회하지 않습니다. main 규칙에는 우회 대상이 없습니다.
+- dev는 배포 후 fast-forward 동기화에 관리자 우회를 사용합니다. main 규칙에는 우회 대상이 없습니다.
 - 저장소 전체의 Merge commit이나 Squash 옵션을 끄면 한쪽 브랜치의 머지가 막히므로 두 옵션을 유지합니다.
 
 ### 배포 후 동기화
 
-main에 배포 머지 커밋이 생성되면 그 커밋을 dev에도 반영합니다. main의 최신 이력을 dev가 포함해야 다음 배포 PR의 기준이 맞습니다. 운영 핫픽스도 동일하게 dev에 반영합니다.
+배포 PR의 CI와 운영 CD, 운영 동작 확인을 마치면 main을 dev에 fast-forward로 동기화합니다. 별도 동기화 PR은 만들지 않으며 운영 핫픽스에도 같은 절차를 적용합니다.
 
-main → dev 동기화는 커밋의 연결 관계를 보존해야 하므로 Squash PR로 처리하지 않습니다. 실제 브랜치 그래프와 보호 규칙을 확인하고, 관리자 우회가 필요한 동기화는 그 실행 범위를 별도로 승인받습니다. 공유 dev/main 이력을 Rebase하거나 force push하지 않습니다.
+원격 dev가 main의 조상인지 확인한 뒤 force 없이 갱신합니다. 이 참조 갱신에 한해 dev 보호 규칙을 관리자 권한으로 우회합니다.
+
+fast-forward가 불가능하면 중단하고 통합 방법을 별도로 검토합니다. 공유 이력의 Rebase, force push나 Squash 동기화는 사용하지 않습니다.
 
 ## 브랜치 네이밍 규칙
 
@@ -114,7 +116,7 @@ chore/#8-도커-설정
 
    ```bash
    git checkout dev
-   git merge main
+   git merge --ff-only main
    ```
 
 이 구조에서는 dev에 미완성 기능이 쌓여 있어도 main은 안정 상태를 유지하므로 핫픽스가 막히지 않습니다.

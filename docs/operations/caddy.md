@@ -97,8 +97,8 @@ reload는 loopback 관리 API를 사용하므로 배포 계정에 추가 sudo �
 앱 배포 전후에는 DB/Redis의 컨테이너 ID, `StartedAt`, `RestartCount`와 최근 정기 백업 성공을 확인합니다.
 AI는 모델 준비 health와 실제 유사도 응답도 확인합니다.
 
-로컬 검증: 백엔드 빌드/525개 테스트, AI 경량 24개 테스트와 실제 이미지의 health/유사도 응답을 통과했습니다.
-CD는 정적 검사와 Docker 호출을 대체한 8개 분기를 확인했습니다. SSH 외 코드/CD는 운영 반영 전입니다.
+2026-12-13 [자동 배포](https://github.com/RabeMaster/gakkaweo/actions/runs/49116327712) 후 로그인 유지, 오늘 문제, 랭킹, SSE와 익명 추측 응답을 확인했습니다.
+DB/Redis의 컨테이너 ID, 시작 시각과 재시작 횟수는 배포 전과 같았습니다.
 
 ## 측정과 백업 점검 기록
 
