@@ -80,6 +80,26 @@ caddy validate --config /etc/caddy/Caddyfile && caddy reload --config /etc/caddy
 reload는 loopback 관리 API를 사용하므로 배포 계정에 추가 sudo 권한을 부여하지 않습니다.
 서버 설정은 저장소 파일로 관리하고 패키지 업데이트는 별도 점검 때 버전과 재시작 결과를 확인합니다.
 
+## SSH와 앱 배포 점검
+
+2026-12-13 cloud-init에서 허용하던 비밀번호 인증을 `/etc/ssh/sshd_config.d/00-local-security.conf`에서 차단했습니다.
+파일은 root 소유, 0644 권한입니다. root 로그인 금지, 인증 시도 3회와 기존 Fail2ban/방화벽은 유지합니다.
+
+| 설정 | 적용 전 | 적용 후 |
+| --- | --- | --- |
+| PasswordAuthentication | yes | no |
+| LoginGraceTime | 120초 | 20초 |
+| PerSourceMaxStartups | 제한 없음 | IP별 미인증 연결 3개 |
+
+설정 변경 시 `sudo sshd -t`/`sudo sshd -T` 검사 후 `sudo systemctl reload ssh`를 실행합니다.
+기존 접속은 새 키 접속을 확인한 뒤 종료합니다. 이번 적용 후 새 키 접속은 5회 연속 성공했습니다.
+
+앱 배포 전후에는 DB/Redis의 컨테이너 ID, `StartedAt`, `RestartCount`와 최근 정기 백업 성공을 확인합니다.
+AI는 모델 준비 health와 실제 유사도 응답도 확인합니다.
+
+로컬 검증: 백엔드 빌드/525개 테스트, AI 경량 24개 테스트와 실제 이미지의 health/유사도 응답을 통과했습니다.
+CD는 정적 검사와 Docker 호출을 대체한 8개 분기를 확인했습니다. SSH 외 코드/CD는 운영 반영 전입니다.
+
 ## 측정과 백업 점검 기록
 
 성능을 비교할 때는 같은 외부 회선에서 HTML/health/오늘 문제 API를 새 연결로 각각 7회,

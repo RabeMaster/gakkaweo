@@ -151,6 +151,9 @@ ai-service:
 
 ---
 
+certifi 2026.11.20을 사용해 [보안 공지](https://github.com/certifi/python-certifi/security/advisories/GHSA-6q48-6c7w-9gw2)의
+emSign 루트 인증서 제거를 반영한다.
+
 ## 경량 회귀 검사
 
 FE `pnpm test`는 정규화 입력 사례를 검사한다.
@@ -160,4 +163,4 @@ AI는 `requirements-test.txt` 설치 후 `python -m unittest discover -s tests -
 모델 생성과 코사인 계산을 mock하므로 PyTorch나 weights 다운로드가 필요하지 않다.
 실제 모델의 정확도·CPU 성능·메모리 및 운영 환경을 검증한 결과로 해석하지 않는다.
 
-_마지막 업데이트: 2026-10-05_
+_마지막 업데이트: 2026-12-13_

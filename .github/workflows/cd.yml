@@ -231,9 +231,35 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_SSH_PORT }}
           script: |
+            set -eu
             cd ~/gakkaweo
-            docker compose -f docker-compose.prod.yml --env-file .env.prod pull --ignore-pull-failures
-            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
+            if [ '${{ needs.changes.outputs.compose }}' = 'true' ] || [ '${{ needs.changes.outputs.infra }}' = 'true' ]; then
+              docker compose -f docker-compose.prod.yml --env-file .env.prod pull --ignore-pull-failures
+              docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
+            else
+              require_healthy() {
+                container_id=$(docker compose -f docker-compose.prod.yml --env-file .env.prod ps -q "$1")
+                [ -n "$container_id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$container_id")" = 'healthy' ] || {
+                  echo "Dependency is not healthy: $1" >&2
+                  exit 1
+                }
+              }
+              require_healthy postgresql
+              require_healthy redis
+              if [ '${{ needs.changes.outputs.ai_service }}' != 'true' ]; then
+                require_healthy ai-service
+              fi
+
+              set --
+              if [ '${{ needs.changes.outputs.backend }}' = 'true' ]; then
+                set -- "$@" backend
+              fi
+              if [ '${{ needs.changes.outputs.ai_service }}' = 'true' ]; then
+                set -- "$@" ai-service
+              fi
+              docker compose -f docker-compose.prod.yml --env-file .env.prod pull "$@"
+              docker compose -f docker-compose.prod.yml --env-file .env.prod up --no-deps --wait --wait-timeout 300 "$@"
+            fi
             docker image prune -f
 
       # --- Caddy ---

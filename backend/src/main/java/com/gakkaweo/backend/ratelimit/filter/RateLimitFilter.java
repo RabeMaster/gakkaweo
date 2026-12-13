@@ -80,14 +80,27 @@ public class RateLimitFilter extends OncePerRequestFilter {
     String key = resolveKey(group, request);
     Bucket bucket = bucketStore.resolveBucket(group, key);
     ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
+    long remaining = probe.getRemainingTokens();
+
+    if (probe.isConsumed() && group == EndpointGroup.GUESS) {
+      key = request.getRemoteAddr();
+      probe = bucketStore.resolveGuessIpBucket(key).tryConsumeAndReturnRemaining(1);
+      remaining = Math.min(remaining, probe.getRemainingTokens());
+    }
 
     if (probe.isConsumed()) {
-      response.setHeader("X-Rate-Limit-Remaining", String.valueOf(probe.getRemainingTokens()));
+      response.setHeader("X-Rate-Limit-Remaining", String.valueOf(remaining));
       filterChain.doFilter(request, response);
       return;
     }
 
-    long retryAfterSeconds = TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()) + 1;
+    long nanosToWaitForRefill = probe.getNanosToWaitForRefill();
+    if (group == EndpointGroup.GUESS) {
+      nanosToWaitForRefill =
+          Math.max(
+              nanosToWaitForRefill, bucket.estimateAbilityToConsume(1).getNanosToWaitForRefill());
+    }
+    long retryAfterSeconds = TimeUnit.NANOSECONDS.toSeconds(nanosToWaitForRefill) + 1;
     rejectionCounters.get(group).increment();
     log.warn("Rate limit 초과: group={}, key={}, retryAfter={}s", group, key, retryAfterSeconds);
 
