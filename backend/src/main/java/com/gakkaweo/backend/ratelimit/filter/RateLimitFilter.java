@@ -80,9 +80,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
     String key = resolveKey(group, request);
     Bucket bucket = bucketStore.resolveBucket(group, key);
     ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
+    long remaining = probe.getRemainingTokens();
+
+    if (probe.isConsumed() && group == EndpointGroup.GUESS) {
+      key = request.getRemoteAddr();
+      probe = bucketStore.resolveGuessIpBucket(key).tryConsumeAndReturnRemaining(1);
+      remaining = Math.min(remaining, probe.getRemainingTokens());
+    }
 
     if (probe.isConsumed()) {
-      response.setHeader("X-Rate-Limit-Remaining", String.valueOf(probe.getRemainingTokens()));
+      response.setHeader("X-Rate-Limit-Remaining", String.valueOf(remaining));
       filterChain.doFilter(request, response);
       return;
     }

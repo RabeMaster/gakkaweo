@@ -96,8 +96,10 @@ app:
     profile-dir: ${UPLOAD_PROFILE_DIR:./uploads/profiles}
   sse:
     max-connections: ${SSE_MAX_CONNECTIONS:500}
+    max-connections-per-ip: ${SSE_MAX_CONNECTIONS_PER_IP:120}
   rate-limit:
     guess-per-minute: ${RATE_LIMIT_GUESS:40}
+    guess-ip-per-minute: ${RATE_LIMIT_GUESS_IP:1240}
     read-per-minute: ${RATE_LIMIT_READ:120}
     sse-per-minute: ${RATE_LIMIT_SSE:10}
     auth-per-minute: ${RATE_LIMIT_AUTH:10}

@@ -10,7 +10,8 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -26,7 +27,7 @@ public class SseConnectionManager {
 
   private static final long HEARTBEAT_INTERVAL_SECONDS = 10;
 
-  private final CopyOnWriteArrayList<SseEmitter> emitters = new CopyOnWriteArrayList<>();
+  private final Map<SseEmitter, String> emitters = new ConcurrentHashMap<>();
   private final RankingService rankingService;
   private final SseProperties sseProperties;
 
@@ -50,12 +51,14 @@ public class SseConnectionManager {
   @PreDestroy
   void shutdown() {
     heartbeatExecutor.shutdownNow();
-    emitters.forEach(this::completeQuietly);
+    emitters.keySet().forEach(this::completeQuietly);
     emitters.clear();
   }
 
-  public synchronized SseEmitter register() {
-    if (emitters.size() >= sseProperties.maxConnections()) {
+  public synchronized SseEmitter register(String clientIp) {
+    if (emitters.size() >= sseProperties.maxConnections()
+        || emitters.values().stream().filter(clientIp::equals).count()
+            >= sseProperties.maxConnectionsPerIp()) {
       throw new BusinessException(ErrorCode.SSE_MAX_CONNECTIONS);
     }
 
@@ -65,7 +68,7 @@ public class SseConnectionManager {
     emitter.onTimeout(() -> removeAndComplete(emitter));
     emitter.onError(e -> removeAndComplete(emitter));
 
-    emitters.add(emitter);
+    emitters.put(emitter, clientIp);
     sendInitialRanking(emitter);
 
     log.debug("SSE 연결 등록: 현재 연결 수={}", emitters.size());
@@ -119,7 +122,7 @@ public class SseConnectionManager {
 
   private void sendToAll(EmitterAction action) {
     List<SseEmitter> dead = new ArrayList<>();
-    for (SseEmitter emitter : emitters) {
+    for (SseEmitter emitter : emitters.keySet()) {
       try {
         action.execute(emitter);
       } catch (Exception e) {
@@ -128,7 +131,7 @@ public class SseConnectionManager {
       }
     }
     if (!dead.isEmpty()) {
-      emitters.removeAll(dead);
+      dead.forEach(emitters::remove);
       log.debug("SSE 실패 연결 제거: removed={}, remaining={}", dead.size(), emitters.size());
     }
   }
