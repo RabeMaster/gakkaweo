@@ -3,9 +3,12 @@ package com.gakkaweo.backend.ratelimit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.gakkaweo.backend.auth.dto.LoginRequest;
+import com.gakkaweo.backend.domain.member.entity.Member;
 import com.gakkaweo.backend.game.dto.GuessRequest;
 import com.gakkaweo.backend.ratelimit.filter.BucketStore;
+import com.gakkaweo.backend.ratelimit.filter.EndpointGroup;
 import com.gakkaweo.backend.support.IntegrationTestBase;
+import io.github.bucket4j.Bucket;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,6 +81,28 @@ class RateLimitIntegrationTest extends IntegrationTestBase {
     assertThat(guess(sentenceId, new HttpHeaders(), "192.0.2.2").getStatusCode())
         .isEqualTo(HttpStatus.OK);
     assertLimited(guess(sentenceId, first, "192.0.2.2"));
+  }
+
+  @Test
+  @DisplayName("계정의 마지막 토큰 사용 후 IP 제한에 걸리면 계정 대기시간까지 안내한다")
+  void 개인_마지막_토큰_IP_거절_대기시간() {
+    UUID sentenceId = testAuthHelper.createTodaySentence("오늘의 정답 문장").getPublicId();
+    Member member = testAuthHelper.createMember();
+    HttpHeaders cookies = testAuthHelper.cookieHeaderFor(member);
+    Bucket accountBucket =
+        bucketStore.resolveBucket(EndpointGroup.GUESS, member.getPublicId().toString());
+    Bucket ipBucket = bucketStore.resolveGuessIpBucket("192.0.2.1");
+    assertThat(accountBucket.tryConsume(2)).isTrue();
+    assertThat(ipBucket.tryConsume(5)).isTrue();
+
+    ResponseEntity<String> response = guess(sentenceId, cookies, "192.0.2.1");
+
+    assertLimited(response);
+    assertThat(accountBucket.getAvailableTokens()).isZero();
+    // 개인 대기시간(20초)이 IP 대기시간(12초)보다 길다.
+    assertThat(Long.parseLong(response.getHeaders().getFirst("Retry-After")))
+        .isGreaterThan(12)
+        .isLessThanOrEqualTo(20);
   }
 
   private ResponseEntity<String> guess(UUID sentenceId, HttpHeaders cookies, String ip) {

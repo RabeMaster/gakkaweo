@@ -94,7 +94,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
       return;
     }
 
-    long retryAfterSeconds = TimeUnit.NANOSECONDS.toSeconds(probe.getNanosToWaitForRefill()) + 1;
+    long nanosToWaitForRefill = probe.getNanosToWaitForRefill();
+    if (group == EndpointGroup.GUESS) {
+      nanosToWaitForRefill =
+          Math.max(
+              nanosToWaitForRefill, bucket.estimateAbilityToConsume(1).getNanosToWaitForRefill());
+    }
+    long retryAfterSeconds = TimeUnit.NANOSECONDS.toSeconds(nanosToWaitForRefill) + 1;
     rejectionCounters.get(group).increment();
     log.warn("Rate limit 초과: group={}, key={}, retryAfter={}s", group, key, retryAfterSeconds);
 
