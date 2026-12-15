@@ -6,7 +6,7 @@
 
 ```
 main          ← 운영 배포 (main 머지 시 CD 자동 배포)
- └── dev      ← 개발 통합 (CI만 동작, 배포 안 됨)
+ └── dev      ← 개발 통합 (PR에서 CI 실행, 배포 안 됨)
       ├── feat/#15-로그인-기능
       ├── fix/#22-토큰-만료-오류
       ├── docs/#30-API-문서-작성
@@ -33,24 +33,25 @@ main          ← 운영 배포 (main 머지 시 CD 자동 배포)
 - 작업 PR마다 main까지 머지하지 않습니다. dev에서 검증한 변경을 배포 시점에 dev → main PR 하나로 묶습니다.
 - 계속 사용하는 dev를 main에 통합할 때는 Squash나 Rebase and merge를 사용하지 않습니다. 기존 커밋의 연결 관계를 유지합니다.
 - Rebase and merge는 기본 흐름에서 사용하지 않습니다.
-- 작업 브랜치의 개별 커밋을 dev에 보존해야 할 때만 Merge commit을 예외로 검토합니다. 현재 dev 보호 규칙은 Squash만 허용하므로 일반 PR 머지로는 선택할 수 없습니다. 예외의 필요성과 관리자 우회 범위를 먼저 승인받습니다.
+- 작업 브랜치의 개별 커밋을 dev에 보존해야 할 때만 Merge commit을 예외로 검토합니다.
 - Squash로 생성할 최종 커밋의 제목·본문도 머지 전에 검수합니다. 작업 브랜치의 커밋 메시지 검수와 별개입니다.
 - 일반 작업 브랜치는 머지 후 삭제하고 다음 작업은 최신 dev에서 새 브랜치로 시작합니다. dev와 main은 계속 유지합니다.
 
 ### GitHub 저장소 설정
 
-2026-10-05 확인 기준, 저장소 전체에서는 Merge commit·Squash·Rebase를 허용하지만 대상 브랜치의 활성 ruleset이 실제 선택을 제한합니다.
+저장소 전체에서는 Merge commit / Squash / Rebase를 허용하며 main의 활성 ruleset이 머지 방식을 제한합니다.
 
-- `protect dev`: dev 대상 PR은 Squash만 허용하며 최신 기준의 `CI Result` 성공이 필요합니다.
-- `protect main`: main 대상 PR은 Merge commit만 허용하며 최신 기준의 `CI Result` 성공이 필요합니다.
-- dev 규칙에는 관리자 우회가 허용되어 있지만 일반 작업에서는 우회하지 않습니다. main 규칙에는 우회 대상이 없습니다.
-- 저장소 전체의 Merge commit이나 Squash 옵션을 끄면 한쪽 브랜치의 머지가 막히므로 두 옵션을 유지합니다.
+- `protect dev`: 직접 push를 허용하고 브랜치 삭제와 force push를 차단합니다. 관리자 우회 대상은 두지 않습니다.
+- `protect main`: PR과 최신 기준의 `CI Result` 성공을 요구하고 Merge commit만 허용합니다. 관리자 우회 대상은 두지 않습니다.
+- 기본 머지 절차에 필요한 Merge commit과 Squash 옵션을 유지합니다.
 
 ### 배포 후 동기화
 
-main에 배포 머지 커밋이 생성되면 그 커밋을 dev에도 반영합니다. main의 최신 이력을 dev가 포함해야 다음 배포 PR의 기준이 맞습니다. 운영 핫픽스도 동일하게 dev에 반영합니다.
+배포 PR의 CI와 운영 CD, 운영 동작 확인을 마치면 main을 dev에 fast-forward로 동기화합니다. 별도 동기화 PR은 만들지 않으며 운영 핫픽스에도 같은 절차를 적용합니다.
 
-main → dev 동기화는 커밋의 연결 관계를 보존해야 하므로 Squash PR로 처리하지 않습니다. 실제 브랜치 그래프와 보호 규칙을 확인하고, 관리자 우회가 필요한 동기화는 그 실행 범위를 별도로 승인받습니다. 공유 dev/main 이력을 Rebase하거나 force push하지 않습니다.
+원격 dev가 main의 조상인지 확인한 뒤 force 없이 갱신합니다. 관리자 권한으로 보호 규칙을 우회하지 않습니다.
+
+fast-forward가 불가능하면 중단하고 통합 방법을 별도로 검토합니다. 공유 이력의 Rebase, force push나 Squash 동기화는 사용하지 않습니다.
 
 ## 브랜치 네이밍 규칙
 
@@ -114,7 +115,7 @@ chore/#8-도커-설정
 
    ```bash
    git checkout dev
-   git merge main
+   git merge --ff-only main
    ```
 
 이 구조에서는 dev에 미완성 기능이 쌓여 있어도 main은 안정 상태를 유지하므로 핫픽스가 막히지 않습니다.
